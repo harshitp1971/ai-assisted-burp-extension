@@ -1,0 +1,6 @@
+# Dev / tooling dependencies for CPython 3 (NOT the Burp runtime).
+#
+# The Burp extension itself runs under Jython 2.7 and has no pip dependencies —
+# it calls the Anthropic API over Java's HTTP stack. These packages are only for
+# the optional connectivity check in tools/smoke_test.py.
+anthropic>=0.40
