@@ -2,5 +2,6 @@
 #
 # The Burp extension itself runs under Jython 2.7 and has no pip dependencies —
 # it calls the Anthropic API over Java's HTTP stack. These packages are only for
-# the optional connectivity check in tools/smoke_test.py.
+# the optional connectivity check in tools/smoke_test.py and the test suite.
 anthropic>=0.40
+pytest>=7.0

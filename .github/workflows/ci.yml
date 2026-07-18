@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dev dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Syntax-check all modules
+        # The extension runs under Jython 2.7 but its syntax is Python 3
+        # compatible; py_compile catches syntax errors without a JVM.
+        run: python -m py_compile BurpLLMExtension.py ai_assist/*.py tools/smoke_test.py
+
+      - name: Run tests
+        run: python -m pytest -q
