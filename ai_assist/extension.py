@@ -10,6 +10,7 @@ from burp import IBurpExtender, IHttpListener, ITab, IExtensionStateListener
 from ai_assist import __version__
 from ai_assist.analysis import AnalysisTask, should_skip
 from ai_assist.config import Config
+from ai_assist.session_analysis import FixationTracker, analyze as analyze_session
 from ai_assist.ui import AnalyzerTab
 
 EXTENSION_NAME = "AI-Assisted Analyzer"
@@ -32,6 +33,7 @@ class BurpExtender(IBurpExtender, IHttpListener, ITab, IExtensionStateListener):
 
         self.config = Config(callbacks)
         self._seen = set()
+        self._fixation_tracker = FixationTracker()
 
         self._executor = ThreadPoolExecutor(
             WORKER_THREADS, WORKER_THREADS, 60, TimeUnit.SECONDS,
@@ -58,8 +60,6 @@ class BurpExtender(IBurpExtender, IHttpListener, ITab, IExtensionStateListener):
         if message_is_request:
             return
         config = self.config
-        if not config.enabled or not config.api_key:
-            return
         if config.proxy_only and tool_flag != self._callbacks.TOOL_PROXY:
             return
 
@@ -71,10 +71,20 @@ class BurpExtender(IBurpExtender, IHttpListener, ITab, IExtensionStateListener):
         if ctx is None:
             return
 
+        if config.enabled and config.api_key:
+            try:
+                self._executor.submit(AnalysisTask(self, ctx))
+            except Exception as exc:
+                self.log_error("Failed to queue analysis: %s" % exc)
+
         try:
-            self._executor.submit(AnalysisTask(self, ctx))
+            for finding in analyze_session(
+                ctx, ctx["response_headers"], ctx["request_cookie_header"],
+                self._fixation_tracker,
+            ):
+                self.add_finding(finding)
         except Exception as exc:
-            self.log_error("Failed to queue analysis: %s" % exc)
+            self.log_error("Session analysis failed for %s: %s" % (ctx["url"], exc))
 
     def _snapshot(self, message_info):
         """Extract everything we need on the proxy thread (message_info is
@@ -108,6 +118,12 @@ class BurpExtender(IBurpExtender, IHttpListener, ITab, IExtensionStateListener):
         if len(self._seen) < MAX_SEEN_KEYS:
             self._seen.add(dedup_key)
 
+        request_cookie_header = None
+        for header in request_info.getHeaders():
+            if header.lower().startswith("cookie:"):
+                request_cookie_header = header.split(":", 1)[1].strip()
+                break
+
         return {
             "method": method,
             "status": str(status),
@@ -115,6 +131,8 @@ class BurpExtender(IBurpExtender, IHttpListener, ITab, IExtensionStateListener):
             "url": url.toString(),
             "request": self._helpers.bytesToString(message_info.getRequest()),
             "response": self._helpers.bytesToString(response_bytes),
+            "response_headers": list(response_info.getHeaders()),
+            "request_cookie_header": request_cookie_header,
         }
 
     # ----- ITab ------------------------------------------------------------

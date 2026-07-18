@@ -1,5 +1,8 @@
 # AI-Assisted Burp Extension
 
+[![CI](https://github.com/harshitp1971/ai-assisted-burp-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/harshitp1971/ai-assisted-burp-extension/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > An AI-assisted [Burp Suite](https://portswigger.net/burp) extension that uses a
 > Large Language Model (Anthropic Claude) to analyze proxied HTTP traffic in real
 > time and surface security findings in a dedicated tab.
@@ -30,6 +33,10 @@ unless you have a reason not to.
 - **Real-time analysis** of proxied request/response pairs as you browse.
 - **LLM-backed findings** with severity (`info`→`critical`), confidence, a
   human-readable explanation, and the concrete evidence the model keyed on.
+- **Session management checks** run locally (no API calls) on every response:
+  missing `Secure`/`HttpOnly`/`SameSite` cookie flags, low-entropy session
+  tokens, and possible session fixation (a client-supplied session id that
+  the server re-issues unchanged on a login-like request).
 - **Non-blocking**: a bounded background thread pool analyzes traffic; if the
   queue fills under heavy load, the oldest pending items are dropped rather than
   stalling the proxy.
@@ -57,6 +64,7 @@ Burp Proxy ──response──▶ processHttpMessage (IHttpListener)
 | `BurpLLMExtension.py` | Entry point Burp loads — re-exports `BurpExtender`. |
 | `ai_assist/extension.py` | `BurpExtender`: wires listeners, the worker pool, and the UI. |
 | `ai_assist/analysis.py` | Builds the prompt, runs analysis tasks, filters/de-dupes. |
+| `ai_assist/session_analysis.py` | Local cookie-flag, fixation, and token-entropy checks. |
 | `ai_assist/llm.py` | Anthropic Messages API client over Java HTTP (Jython-safe). |
 | `ai_assist/findings.py` | `Finding` model, Swing table model, severity renderer. |
 | `ai_assist/ui.py` | The configuration + findings tab. |
@@ -66,8 +74,8 @@ Burp Proxy ──response──▶ processHttpMessage (IHttpListener)
 ## Quick start
 
 ```bash
-git clone <this-repo-url>
-cd ai-assisted-burp-extension-
+git clone https://github.com/harshitp1971/ai-assisted-burp-extension.git
+cd ai-assisted-burp-extension
 export ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
@@ -133,6 +141,26 @@ All options live in the **AI Analyzer** tab:
   consider a cheaper model for broad sweeps.
 - Request and (truncated) response contents are sent to Anthropic's API. Do not
   point this at traffic you are not permitted to share with a third party.
+
+## Development & tests
+
+The Burp extension runs under **Jython 2.7**, but its pure-logic modules
+(session-management checks, traffic filtering, prompt building) are covered by a
+**CPython** test suite. `tests/conftest.py` stubs the Java/Swing imports so those
+modules can be exercised without a JVM.
+
+```bash
+python -m pip install -r requirements-dev.txt
+
+# Syntax-check every module (catches errors before loading into Burp)
+python -m py_compile BurpLLMExtension.py ai_assist/*.py tools/smoke_test.py
+
+# Run the unit tests
+python -m pytest
+```
+
+Both steps run on every push and pull request via
+[GitHub Actions](.github/workflows/ci.yml) across Python 3.9–3.12.
 
 ## License
 
